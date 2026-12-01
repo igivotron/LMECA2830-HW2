@@ -1,6 +1,8 @@
 import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
+from scipy.integrate import solve_ivp
+from scipy.interpolate import RegularGridInterpolator
 
 ### DATA ###
 rho_air = 1.225 # kg/m3
@@ -38,11 +40,19 @@ AR_wb = b**2 / S
 AR_t = b_t**2 / S_t
 pi = np.pi
 
-data = pd.read_csv('xv15_hub_loads_dimensionless.csv')
-CT = data["CT"] # Rotor thrust coefficient
-CHx = data["CHx"] # Hub force coefficient
-CQ = data["CQ"] # Torque coefficient
-theta_0 = data["theta0_deg"] # Collective pitch
+### DATA from DATASET ###
+# Interpolation on a 3D Grid (Done by Claude)
+df = pd.read_csv('xv15_hub_loads_dimensionless.csv')
+# Grid en 3D (theta0, V, shaft_pitch)
+theta0 = np.sort(df["theta0_deg"].unique())
+V      = np.sort(df["V_mps"].unique())
+shaft_pitch  = np.sort(df["shaft_pitch_deg"].unique())
+df = df.sort_values(["theta0_deg", "V_mps", "shaft_pitch_deg"])
+shape = (len(theta0), len(V), len(shaft_pitch))
+
+outputs = ["CHx", "CT", "CQ"]
+interp = {name: RegularGridInterpolator((theta0, V, shaft_pitch), df[name].to_numpy().reshape(shape), method="linear", bounds_error=False, fill_value=None,) for name in outputs} #Thx Claude
+
 
 def CL_function(alpha, CL0, a, alpha1, alpha2, alpha3, alphas):
     if np.abs(alpha) <= alpha1: return CL0 + a * alpha
@@ -106,4 +116,14 @@ def stabilator(de, V):
     Vc = 50
     return kc * max(0, 1 - V/Vc)*de
 
+def compute_CT(theta_0, V, shaft_pitch):
+    pos = np.array([theta_0, V, shaft_pitch])
+    return interp["CT"](pos)[0]
 
+def compute_CHx(theta_0, V, shaft_pitch):
+    pos = np.array([theta_0, V, shaft_pitch])
+    return interp["CHx"](pos)[0]
+
+def compute_CQ(theta_0, V, shaft_pitch):
+    pos = np.array([theta_0, V, shaft_pitch])
+    return interp["CQ"](pos)[0]
