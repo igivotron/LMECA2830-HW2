@@ -3,6 +3,10 @@ import matplotlib.pyplot as plt
 import pandas as pd
 from scipy.integrate import solve_ivp
 from scipy.interpolate import RegularGridInterpolator
+from scipy.optimize import fsolve
+
+pi = np.pi
+g = 9.81
 
 ### DATA ###
 rho_air = 1.225 # kg/m3
@@ -12,6 +16,7 @@ S_t = 4.67
 b_t = 3.91
 Sn = 1.5
 D = 7.6
+A_rotor = pi * (D/2)**2
 rotor_rig = 0.089
 rotor_speed = 550 #rpm
 blade_lock = 3.83
@@ -28,7 +33,7 @@ l_wb = 0.16 # Distance from datum to wb neutral point (m)
 l_t = 6.83
 l_nac = 0.24
 l_cg = None
-z_c = 2.4 # CG height above reference axis without nacelles (m)
+z_cg = -0.4 # CG height above reference axis without nacelles (m)
 l_hub = 2.4 # Distance from tilt articulation to rotor hub
 l2 = 0.8 # Distance from tilt articulation to nacelle CG
 M_tot = 6800 # Maximum take-off mass
@@ -38,7 +43,9 @@ Iyy_h = 19400 # Mass moment of inertia in pitch in helicopter mode (kg/m3)
 P_max = 1160e3 # Maximum power per engine (kW)
 AR_wb = b**2 / S
 AR_t = b_t**2 / S_t
-pi = np.pi
+
+omega = rotor_speed * 2 * pi / 60 # rad/s
+
 
 ### DATA from DATASET ###
 # Interpolation on a 3D Grid (Done by Claude)
@@ -127,3 +134,31 @@ def compute_CHx(theta_0, V, shaft_pitch):
 def compute_CQ(theta_0, V, shaft_pitch):
     pos = np.array([theta_0, V, shaft_pitch])
     return interp["CQ"](pos)[0]
+
+
+### Q2 ###
+l_cg = 0.16
+def compute_pitch_hover():
+    def func(theta): return (l_cg - l_nac) * np.cos(theta) + z_cg * np.sin(theta)
+    theta_hover = fsolve(func, 0)[0]
+    theta_n_hover = pi/2 + theta_hover
+    return theta_hover, theta_n_hover
+
+def compute_trim_hover(shaft_pitch):
+    def func(theta): 
+        pitch = np.rad2deg(shaft_pitch)
+        CT = compute_CT(theta[0], 0, pitch)
+        return CT - (M_tot * g) / (2*rho_air * A_rotor * omega**2 * (D/2)**2)
+    return np.deg2rad(fsolve(func, [0.1])[0])
+
+def check_hover(theta, shaft_pitch):
+    pitch = np.rad2deg(shaft_pitch)
+    CT = compute_CT(theta, 0, pitch)
+    return CT - (M_tot * g) / (2*rho_air * A_rotor * omega**2 * (D/2)**2
+                               )
+theta_hover, theta_n_hover = compute_pitch_hover()
+trim_hover = compute_trim_hover(theta_n_hover)
+
+print(f"Pitch angle for hover: {np.rad2deg(theta_hover):.2f} degrees")
+print(f"Pitch angle for hover nacelle: {np.rad2deg(theta_n_hover):.2f} degrees")
+print(f"Trim pitch angle for hover: {np.rad2deg(trim_hover):.2f} degrees")
