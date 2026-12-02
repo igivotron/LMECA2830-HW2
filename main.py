@@ -32,7 +32,7 @@ eps_sensi= 0.2 # Downwash sensitivity
 l_wb = 0.16 # Distance from datum to wb neutral point (m)
 l_t = 6.83
 l_nac = 0.24
-l_cg = None
+l_c = None
 z_cg = -0.4 # CG height above reference axis without nacelles (m)
 l_hub = 2.4 # Distance from tilt articulation to rotor hub
 l2 = 0.8 # Distance from tilt articulation to nacelle CG
@@ -137,9 +137,9 @@ def compute_CQ(theta_0, V, shaft_pitch):
 
 
 ### Q2 ###
-l_cg = 0.16
+l_c = 0.16
 def compute_pitch_hover():
-    def func(theta): return (l_cg - l_nac) * np.cos(theta) + z_cg * np.sin(theta)
+    def func(theta): return (l_c - l_nac) * np.cos(theta) + z_cg * np.sin(theta)
     theta_hover = fsolve(func, 0)[0]
     theta_n_hover = pi/2 + theta_hover
     return theta_hover, theta_n_hover
