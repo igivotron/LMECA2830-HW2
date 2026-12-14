@@ -15,6 +15,7 @@ S_wb = 15.7
 S_t = 4.67
 b_t = 3.91
 S_n = 1.5
+c_wb = S_wb / b
 D = 7.6
 A_rotor = pi * (D/2)**2
 rotor_rig = 0.089
@@ -44,7 +45,7 @@ W_n = m_n * g
 W_b = m_b * g
 Iyy_a = 17900 # Mass moment of inertia in pitch in airplane mode (kg/m3)
 Iyy_h = 19400 # Mass moment of inertia in pitch in helicopter mode (kg/m3)
-P_max = 1160e3 # Maximum power per engine (kW)
+P_max = 1160e3 # Maximum power per engine (W)
 AR_wb = b**2 / S_wb
 AR_t = b_t**2 / S_t
 
@@ -71,7 +72,7 @@ def CL_function(alpha, CL0, a, alpha1, alpha2, alpha3, alphas):
         return CL0 + (a*alpha1/np.sin(alpha2)) * np.sin((0.5*pi*(alpha - alpha1) - alpha2*(alpha - alphas))/(alphas - alpha1))
     CL3 = CL_function(alpha3, CL0, a, alpha1, alpha2, alpha3, alphas)
     alpha_tild = (alpha - alpha3) / (0.5 * pi - alpha3)
-    return CL3 * (np.pow(1-alpha_tild, 3/2) - np.sin(2*pi*alpha_tild)/6)
+    return CL3 * (np.power(1-alpha_tild, 3/2) - np.sin(2*pi*alpha_tild)/6)
 
 def get_CL(alpha, type):
     if type == "wb":
@@ -118,7 +119,7 @@ def get_CD(alpha, type):
     return CD0 + k * (a*alpha)**2 * np.cos(alpha) + (CDmax - CD0) * (1 - np.cos(alpha))**2
 
 def compute_inertia(theta_nac):
-    x = theta_nac / 90
+    x = theta_nac / (0.5*np.pi)
     return x * Iyy_h + (1-x) * Iyy_a
 
 def stabilator(de, V):
@@ -151,14 +152,14 @@ l_c = 0.16
 def compute_pitch_hover():
     def func(theta): return (l_c - l_nac) * np.cos(theta) + z_c * np.sin(theta)
     theta_hover = fsolve(func, 0)[0]
-    theta_n_hover = pi/2 + theta_hover
+    theta_n_hover = pi/2 - theta_hover
     return theta_hover, theta_n_hover
 
 def compute_trim_hover(shaft_pitch, V=0):
     def func(theta): 
         CT = compute_CT0(theta[0], V, shaft_pitch)
         return CT - (m_tot * g) / (2*rho_air * A_rotor * omega**2 * (D/2)**2)
-    return np.deg2rad(fsolve(func, [0.1])[0])
+    return fsolve(func, [0.1])[0]
 
 def check_hover(theta, shaft_pitch):
     CT = compute_CT0(theta, 0, shaft_pitch)
@@ -174,12 +175,16 @@ def compute_CHx(theta_0, V, shaft_pitch, theta1s):
     CHx0 = compute_CHx0(theta_0, V, shaft_pitch)
     return CHx0 - CT0 * theta1s
 
-def forces_x(alpha, theta_0, mu, shaft_pitch, de):
+def forces(alpha, theta_0, mu, shaft_pitch, de):
     V = mu * omega * D / 2
     theta1s = stabilator(de, V)
-    CT = compute_CT(theta_0, V, shaft_pitch, theta1s)
-    CHx = compute_CHx(theta_0, V, shaft_pitch, theta1s)
     alpha_n = alpha + shaft_pitch
+
+    # CT = compute_CT(theta_0, V, shaft_pitch, theta1s)
+    # CHx = compute_CHx(theta_0, V, shaft_pitch, theta1s)
+    CT = compute_CT(theta_0, V, alpha_n, theta1s)
+    CHx = compute_CHx(theta_0, V, alpha_n, theta1s)
+
     eps = eps_0 + eps_sensi * alpha
     alpha_t = alpha - eps + de
     CD_n = get_CD(alpha_n, "n")
@@ -188,36 +193,22 @@ def forces_x(alpha, theta_0, mu, shaft_pitch, de):
     CL_wb = get_CL(alpha, "wb")
     CD_wb = get_CD(alpha, "wb")
 
+    Ft = 0.5 * (S_t/A_rotor) * mu**2 * np.array([CL_t * np.sin(alpha - eps) - CD_t * np.cos(alpha - eps),
+                                                 CL_t * np.cos(alpha - eps) + CD_t * np.sin(alpha - eps)])
+
+    Fwb = 0.5 * (S_wb/A_rotor) * mu**2 * np.array([CL_wb * np.sin(alpha) - CD_wb * np.cos(alpha),
+                                                 CL_wb * np.cos(alpha) + CD_wb * np.sin(alpha)])
+
+    Fr = 2*np.array([-CHx * np.sin(shaft_pitch) + CT * np.cos(shaft_pitch), 
+                    CHx * np.cos(shaft_pitch) + CT * np.sin(shaft_pitch)])
+
+    Fn = (S_n/A_rotor) * mu**2 * np.array([-CD_n * np.cos(alpha),
+                                           CD_n * np.sin(alpha)])
+
+    W = - ((W_b + 2*W_n) / (rho_air * A_rotor * (0.5 * D * omega)**2)) * np.array([np.sin(alpha),
+                                                                                   np.cos(alpha)])
     
-    Frotor = 2 * (CT * np.cos(shaft_pitch) - CHx * np.sin(shaft_pitch))
-    Fn = -mu**2 * (S_n / A_rotor) * CD_n * np.cos(alpha) - 2 * W_n * np.sin(alpha) / (rho_air * A_rotor * omega**2 * (D/2)**2)
-    Ft = mu**2 * 0.5 * (S_t / A_rotor) * (CL_t * np.sin(alpha) - CD_t * np.cos(alpha))
-    Fwb = mu**2 * 0.5 * (S_wb / A_rotor) * (CL_wb * np.sin(alpha) - CD_wb * np.cos(alpha))
-    Fb = -W_b * np.sin(alpha) / (rho_air * A_rotor * omega**2 * (D/2)**2)
-
-    return Frotor + Fn + Ft + Fwb + Fb
-
-def forces_z(alpha, theta_0, mu, shaft_pitch, de):
-    V = mu * omega * D / 2
-    theta1s = stabilator(de, V)
-    CT = compute_CT(theta_0, V, shaft_pitch, theta1s)
-    CHx = compute_CHx(theta_0, V, shaft_pitch, theta1s)
-    alpha_n = alpha + shaft_pitch
-    eps = eps_0 + eps_sensi * alpha
-    alpha_t = alpha - eps + de
-    CD_n = get_CD(alpha_n, "n")
-    CL_t = get_CL(alpha_t, "t")
-    CD_t = get_CD(alpha_t, "t")
-    CL_wb = get_CL(alpha, "wb")
-    CD_wb = get_CD(alpha, "wb")
-
-    Frotor = 2 * (CT * np.sin(shaft_pitch) + CHx * np.cos(shaft_pitch))
-    Fn = mu**2 * (S_n / A_rotor) * CD_n * np.sin(alpha) - 2 * W_n * np.cos(alpha) / (rho_air * A_rotor * omega**2 * (D/2)**2)
-    Ft = mu**2 * 0.5 * (S_t / A_rotor) * (CL_t * np.cos(alpha) + CD_t * np.sin(alpha))
-    Fwb = mu**2 * 0.5 * (S_wb / A_rotor) * (CL_wb * np.cos(alpha) + CD_wb * np.sin(alpha))
-    Fb = -W_b * np.cos(alpha) / (rho_air * A_rotor * omega**2 * (D/2)**2) 
-
-    return Frotor + Fn + Ft + Fwb + Fb
+    return Ft + Fr + Fn + W + Fwb
 
 def moment(alpha, theta_0, mu, shaft_pitch, de):
     V = mu * omega * D / 2
@@ -233,36 +224,45 @@ def moment(alpha, theta_0, mu, shaft_pitch, de):
     CL_wb = get_CL(alpha, "wb")
     CD_wb = get_CD(alpha, "wb")
 
-    Xr = 2 * (CT * np.cos(shaft_pitch) - CHx * np.sin(shaft_pitch))
-    Zr = 2 * (CT * np.sin(shaft_pitch) + CHx * np.cos(shaft_pitch))
-    Fr = np.array([Xr, Zr])
-    Fn = np.array([-mu**2 * (S_n / A_rotor) * CD_n * np.cos(alpha) - 2 * W_n * np.sin(alpha) / (rho_air * A_rotor * omega**2 * (D/2)**2), 
-          mu**2 * (S_n / A_rotor) * CD_n * np.sin(alpha) - 2 * W_n * np.cos(alpha) / (rho_air * A_rotor * omega**2 * (D/2)**2)])
-    Ft = np.array([mu**2 * 0.5 * (S_t / A_rotor) * (CL_t * np.sin(alpha) - CD_t * np.cos(alpha)),
-          mu**2 * 0.5 * (S_t / A_rotor) * (CL_t * np.cos(alpha) + CD_t * np.sin(alpha))])
-    Fwb = np.array([mu**2 * 0.5 * (S_wb / A_rotor) * (CL_wb * np.sin(alpha) - CD_wb * np.cos(alpha)),
-           mu**2 * 0.5 * (S_wb / A_rotor) * (CL_wb * np.cos(alpha) + CD_wb * np.sin(alpha))])
-    Fb = np.array([-W_b * np.sin(alpha) / (rho_air * A_rotor * omega**2 * (D/2)**2), 
-          -W_b * np.cos(alpha) / (rho_air * A_rotor * omega**2 * (D/2)**2)])
 
-    dr = np.array([-l_nac + l_hub * np.cos(shaft_pitch),
-                    l_hub * np.sin(shaft_pitch)])
+    Ft = 0.5 * (S_t/A_rotor) * mu**2 * np.array([CL_t * np.sin(alpha - eps) - CD_t * np.cos(alpha - eps),
+                                                    CL_t * np.cos(alpha - eps) + CD_t * np.sin(alpha - eps)])
 
-    d_t = np.array([-l_t, 0])
-    d_b = np.array([-l_c, z_c])
-    d_n = np.array([-l_nac + l2 * np.cos(shaft_pitch),
-                    l2 * np.sin(shaft_pitch)])
-    d_wb = np.array([-l_wb, 0])
+    Fwb = 0.5 * (S_wb/A_rotor) * mu**2 * np.array([CL_wb * np.sin(alpha) - CD_wb * np.cos(alpha),
+                                                    CL_wb * np.cos(alpha) + CD_wb * np.sin(alpha)])
 
-    M_wing = mu**2 * 0.5 * (S_wb / A_rotor) * Cm0_wb
+    Fr = 2*np.array([-CHx * np.sin(shaft_pitch) + CT * np.cos(shaft_pitch), 
+                        CHx * np.cos(shaft_pitch) + CT * np.sin(shaft_pitch)])
 
-    Mr = np.cross(Fr, dr)
-    Mn = np.cross(Fn, d_n)
-    Mt = np.cross(Ft, d_t)
-    Mb = np.cross(Fb, d_b)
-    return Mr + Mn + Mt + Mb + M_wing
+    Fn = (S_n/A_rotor) * mu**2 * np.array([-CD_n * np.cos(alpha),
+                                            CD_n * np.sin(alpha)])
 
-    
+    Wb = - ((W_b) / (rho_air * A_rotor * (0.5 * D * omega)**2)) * np.array([np.sin(alpha),
+                                                                            np.cos(alpha)])
+
+    Wn = - (2*W_n / (rho_air * A_rotor * (0.5 * D * omega)**2)) * np.array([np.sin(alpha),
+                                                                            np.cos(alpha)])
+
+    d_t = np.array([-l_t + l_wb, 0]) / l_wb
+    d_b = np.array([-l_c + l_wb, z_c]) / l_wb
+    d_wb = np.array([0, 0]) / l_wb
+    d_n = np.array([-l_nac + l2 * np.cos(shaft_pitch) + l_wb, l2 * np.sin(shaft_pitch)]) / l_wb
+    d_r = np.array([-l_nac + l_hub * np.cos(shaft_pitch) + l_wb, l_hub * np.sin(shaft_pitch)]) / l_wb
+
+    M_wing = 0.5 * (S_wb / A_rotor) * mu**2 * Cm0_wb *(c_wb/l_wb)
+
+    return M_wing - np.cross(Ft, d_t) - np.cross(Fwb, d_wb) - np.cross(Fr, d_r) - np.cross(Fn + Wn, d_n) - np.cross(Wb, d_b)
+
+
+def trim(mu, shaft_pitch, x0):
+    def func(x):
+        alpha, theta_0, de = x
+        F = forces(alpha, theta_0, mu, shaft_pitch, de)
+        M = moment(alpha, theta_0, mu, shaft_pitch, de)
+        return [F[0], F[1], M]
+    sol = fsolve(func, x0)
+    return sol
+
 
 theta_hover, theta_n_hover = compute_pitch_hover()
 trim_hover = compute_trim_hover(theta_n_hover)
@@ -270,3 +270,6 @@ trim_hover = compute_trim_hover(theta_n_hover)
 print(f"Pitch angle for hover: {np.rad2deg(theta_hover):.2f} degrees")
 print(f"Pitch angle for hover nacelle: {np.rad2deg(theta_n_hover):.2f} degrees")
 print(f"Trim pitch angle for hover: {np.rad2deg(trim_hover):.2f} degrees")
+
+
+
