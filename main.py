@@ -1,4 +1,5 @@
 import numpy as np
+from numpy.linalg import eig
 import matplotlib.pyplot as plt
 import pandas as pd
 from scipy.integrate import solve_ivp
@@ -283,6 +284,10 @@ print(f"Trim pitch angle for hover: {np.rad2deg(trim_hover):.2f} degrees")
 ##### PART2 #####
 #################
 
+def get_Iyy(theta_n):
+    x = theta_n / (0.5*pi)
+    return x * Iyy_h + (1-x)*Iyy_a
+
 def get_CG(theta_n):
     # x_cg: Distance du datum, positive vers l'arrière
     # y_cg: distance de l'axe de ref de l'appareil, positif vers le haut
@@ -443,16 +448,41 @@ def build_A(V):
     alpha_eq, blade_pitch, de_eq = trim(mu, theta_n)
     Xu = get_Xu(V, alpha_eq, de_eq, theta_n, 0)
     Xw = get_Xw(V, alpha_eq, de_eq, theta_n)
+    Zu = get_Zu(V, alpha_eq, de_eq, theta_n, 0)
+    Zw = get_Zw(V, alpha_eq, de_eq, theta_n)
+    Zwdot = get_Z_w_dot(V, alpha_eq, de_eq, theta_n)
+    Zq = get_Zq(V, alpha_eq, de_eq, theta_n)
+    Mu = get_Mu(V)
+    Mw = get_Mw(V, alpha_eq, de_eq, theta_n)
+    Mwdot = get_Mw_dot(alpha_eq, de_eq, theta_n)
+    Mq = get_Mq(V, alpha_eq ,de_eq, theta_n)
+    Iyy = get_Iyy(theta_n)
 
     A = np.zeros((4,4))
     A[0,0] = Xu/m_tot
     A[0, 1] = Xw/m_tot
     A[0, 3] = -g
+    A[1, 0] = Zu / (m_tot - Zwdot)
+    A[1, 1] = Zw / (m_tot - Zwdot)
+    A[1, 2] = (Zq + m_tot * V) / (m_tot - Zwdot)
+    A[2, 0] = (Mu + (Zu*Mwdot)/(m_tot - Zwdot))/Iyy
+    A[2, 1] = (Mw + (Zw*Mwdot)/(m_tot - Zwdot))/Iyy
+    A[2, 2] = (Mq + ((Zq + m_tot * V)*Mwdot)/(m_tot - Zwdot))/Iyy
+    A[3, 2] = 1
 
-    print(A)
+    return A
 
-build_A(95)
+def get_modes(A):
+    vals, vecs = eig(A)
+    for val in vals: plt.scatter(val.real, val.imag)
+    plt.grid()
+    plt.axhline(0)
+    plt.axvline(0)
+    plt.show()
+    
 
+A = build_A(95)
+get_modes(A)
 
 
 
