@@ -580,72 +580,19 @@ def plot_modes_decomp(A, x0, tf, idx):
 
 A = build_A(95)
 
-# A = np.array([
-#     [-0.006868, 0.01395, 0.0, -9.81],
-#     [-0.09055, -0.3151, 235.91, 0.0],
-#     [0.0003894, -0.003366, -0.4285, 0.0],
-#     [0.0, 0.0, 1.0, 0.0],
-# ])
-# plot_eigenvalues(A)
-# print(A)
-# x0 = np.array([0.1, 0, 0, 0]) # u w q theta
-# plot_modes_decomp(A, x0, 600, 0)
+A = np.array([
+    [-0.006868, 0.01395, 0.0, -9.81],
+    [-0.09055, -0.3151, 235.91, 0.0],
+    [0.0003894, -0.003366, -0.4285, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+])
+plot_eigenvalues(A)
+print(A)
+x0 = np.array([0.1, 0, 0, 0]) # u w q theta
+plot_modes_decomp(A, x0, 600, 0)
 
 
-def diagnostic(V):
-    theta_n = get_theta_n(V)
-    mu = V / (0.5 * D * omega)
-    sol, info, ier, msg = fsolve(
-        lambda x: [*forces(x[0], x[1], mu, theta_n, x[2]),
-                   moment(x[0], x[1], mu, theta_n, x[2])],
-        [0, 0, 0], full_output=True)
-    alpha_eq, theta_0, de_eq = sol
-    res = np.max(np.abs(info['fvec']))
 
-    print(f"=== V = {V} m/s, mu = {mu:.4f}, theta_nac = {np.rad2deg(theta_n):.2f} deg ===")
-    print(f"Trim : converge={ier == 1}, residu max={res:.2e}")
-    print(f"  alpha = {np.rad2deg(alpha_eq):.3f} deg, theta0 = {np.rad2deg(theta_0):.3f} deg, "
-          f"de = {np.rad2deg(de_eq):.3f} deg (bornes -20 a +10)")
-
-    x_cg, y_cg = get_CG(theta_n)
-    alpha_t = get_alpha_t(de_eq, alpha_eq)
-    eps = eps_0 + eps_sensi * alpha_eq
-    print(f"CG : x_cg = {x_cg:.4f} m, y_cg = {y_cg:.4f} m, Iyy = {get_Iyy(theta_n):.0f}")
-    print(f"Empennage : alpha_t = {np.rad2deg(alpha_t):.3f} deg, eps = {np.rad2deg(eps):.3f} deg, "
-          f"CLt = {get_CL(alpha_t,'t'):.4f}, CLwb = {get_CL(alpha_eq,'wb'):.4f}")
-
-    print("Coefficients :")
-    print(f"  Cx_alpha = {get_Cx_alpha(alpha_eq, de_eq, theta_n):.4f}")
-    print(f"  Cz_alpha = {get_Cz_alpha(alpha_eq, de_eq, theta_n):.4f}")
-    print(f"  Cm_alpha = {get_Cm_alpha(alpha_eq, de_eq, theta_n):.4f}")
-    print(f"  Cm0      = {get_Cm0(V, alpha_eq, de_eq, theta_n):.5f}")
-    print(f"  Cz_q = {get_Cz_q(alpha_eq, de_eq, theta_n):.4f}, "
-          f"Cm_q = {get_Cm_q(alpha_eq, de_eq, theta_n):.4f}")
-    print(f"  Cz_adot = {get_Cz_alpha_dot(alpha_eq, de_eq, theta_n):.4f}, "
-          f"Cm_adot = {get_Cm_alpha_dot(alpha_eq, de_eq, theta_n):.4f}")
-
-    print("Derivees dimensionnelles :")
-    print(f"  Xu={get_Xu(V,alpha_eq,de_eq,theta_n):.1f}  Xw={get_Xw(V,alpha_eq,de_eq,theta_n):.1f}")
-    print(f"  Zu={get_Zu(V,alpha_eq,de_eq,theta_n,0):.1f}  Zw={get_Zw(V,alpha_eq,de_eq,theta_n):.1f}  "
-          f"Zq={get_Zq(V,alpha_eq,de_eq,theta_n):.1f}  Zwdot={get_Z_w_dot(V,alpha_eq,de_eq,theta_n):.1f}")
-    print(f"  Mu={get_Mu(V,alpha_eq,de_eq,theta_n):.1f}  Mw={get_Mw(V,alpha_eq,de_eq,theta_n):.1f}  "
-          f"Mq={get_Mq(V,alpha_eq,de_eq,theta_n):.1f}  Mwdot={get_Mw_dot(alpha_eq,de_eq,theta_n):.1f}")
-
-    A = build_A(V)
-    np.set_printoptions(precision=5, suppress=True, linewidth=150)
-    print("Matrice A (u, w, q, theta) :")
-    print(A)
-
-    vals = eig(A)[0]
-    print("Valeurs propres :")
-    for v in vals:
-        wn = abs(v)
-        zeta = -v.real / wn if wn > 0 else np.nan
-        per = 2*np.pi/abs(v.imag) if abs(v.imag) > 1e-9 else np.inf
-        print(f"  {v:.5f} | wn = {wn:.4f} rad/s, zeta = {zeta:.4f}, periode = {per:.2f} s")
-    return A
-
-diagnostic(95)
 
 
 
