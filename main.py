@@ -1,5 +1,5 @@
 import numpy as np
-from numpy.linalg import eig
+from numpy.linalg import eig, solve
 import matplotlib.pyplot as plt
 import pandas as pd
 from scipy.integrate import solve_ivp
@@ -95,10 +95,6 @@ def get_CL(alpha, type):
     if sym: return np.sign(alpha) * CL_function(np.abs(alpha), CL0, a, alpha1, alpha2, alpha3, alphas)
     return CL_function(alpha, CL0, a, alpha1, alpha2, alpha3, alphas)
 
-def get_a():
-    a_wb = 2 * pi /(1 + 2/AR_wb)
-    a_t = 2 * pi /(1 + 2/AR_t)
-    return a_wb + (S_t/S_wb) * a_t * (1 - eps_sensi)
 
  
 def get_alpha_t(de, alpha):
@@ -335,8 +331,8 @@ def get_CW(V, alpha_eq, de_eq, theta_n, theta_0):
     eps = eps_0 + eps_sensi * alpha_eq
     Clt = get_CL(alpha_t, 't')
     Cz = - CLwb - (S_t/S_wb) * Clt * np.cos(eps)
-    return - Cz * np.cos(theta_0)
-    ### c'est pas bon, faut utiliser Cx
+    # return - Cz * np.cos(theta_0)
+    ### c'est pas bon, faut utiliser Cx ?
     return 2*W_tot / (rho_air * S_wb * V**2) 
 
 def get_Cx_alpha(alpha_eq, de_eq, theta_nac):
@@ -344,26 +340,66 @@ def get_Cx_alpha(alpha_eq, de_eq, theta_nac):
     alpha_n = alpha_eq + theta_nac
     CLwb0 = get_CL(alpha_eq, 'wb')
     CLt0 = get_CL(alpha_t, 't')
+    CDt0 = get_CD(alpha_t, 't')
+    eps = alpha_eq * eps_sensi + eps_0
 
     dCDwb = get_dCD(alpha_eq, 'wb')
     dCDn = get_dCD(alpha_n, 'n')
     dCDt = get_dCD(alpha_t, 't')
-    return CLwb0 + (S_t/S_wb) * CLt0 * (1 - eps_sensi) - (dCDwb + (S_t/S_wb)*dCDt + 2*(S_n/S_wb)*dCDn)
+    dCLt = get_dCL(alpha_t, 't')
+
+    k = 1 - eps_sensi
+
+    L = CLwb0 + (S_t/S_wb) * (CLt0 * np.cos(eps) * k - dCLt * np.sin(eps) * k)
+    D = dCDwb + 2*(S_n/S_wb) * dCDn + (S_t/S_wb) * (dCDt * np.cos(eps) * k + CDt0 * np.sin(eps) * k)
+    return L - D
+    # return CLwb0 + (S_t/S_wb) * CLt0 * (1 - eps_sensi) - (dCDwb + (S_t/S_wb)*dCDt + 2*(S_n/S_wb)*dCDn)
 
 def get_Cx_u(): return 0
 
-def get_Cm_u(): return 0
+def get_Cm0(V, alpha_eq, de_eq, theta_n):
+    alpha_t = get_alpha_t(de_eq, alpha_eq)
+    alpha_n = alpha_eq + theta_n
+    eps =  alpha_eq * eps_sensi + eps_0
+
+    CDwb, CLwb = get_CD(alpha_eq, 'wb'), get_CL(alpha_eq, 'wb')
+    CDt, CLt = get_CD(alpha_t, 't'), get_CL(alpha_t, 't')
+    CDn = get_CD(alpha_n, 'n')
+    Fwb = np.array([-CDwb, -CLwb])
+    Ft = -(S_t/S_wb) * np.array([CDt * np.cos(eps) + CLt * np.sin(eps), CLt * np.cos(eps) - CDt * np.sin(eps)])
+    Fn = -2*(S_n/S_wb) * np.array([CDn, 0])
+    x_cg, y_cg = get_CG(theta_n)
+    d_wb = np.array([x_cg - l_wb, y_cg])
+    d_t = np.array([x_cg-l_t, y_cg])
+    d_n = np.array([x_cg - l_nac + l2 * np.cos(theta_n) , y_cg-l2 * np.sin(theta_n)])
+
+    ca, sa = np.cos(alpha_eq), np.sin(alpha_eq)
+    R = np.array([[ca, sa], [-sa, ca]]) # Matrice de rotation pour passer de l'axe de ref à X
+    d_wb, d_t, d_n = R @ d_wb, R @ d_t, R @ d_n
+
+    Cm = Cm0_wb + (np.cross(Fwb, d_wb) + np.cross(Ft, d_t) + np.cross(Fn, d_n))/ c_wb
+    return Cm
 
 def get_Cz_alpha(alpha_eq, de_eq, theta_nac_eq):
     alpha_t = get_alpha_t(de_eq, alpha_eq)
     alpha_n = alpha_eq + theta_nac_eq
+    eps = alpha_eq * eps_sensi + eps_0
     CDwb0 = get_CD(alpha_eq, 'wb')
     CDn0 = get_CD(alpha_n, 'n')
     CDt0 = get_CD(alpha_t, 't')
+    CLt0 = get_CL(alpha_t, 't')
 
     dCLwb = get_dCL(alpha_eq, 'wb')
     dCLt = get_dCL(alpha_t, 't')
-    return -(dCLwb + (S_t/S_wb)*dCLt) - (CDwb0 + 2*(S_n/S_wb)*CDn0 + (S_t/S_wb)*CDt0*(1 - eps_sensi))
+    dCDt = get_dCD(alpha_t, 't')
+    
+    k = 1 - eps_sensi
+
+    L = dCLwb + (S_t/S_wb) * (dCLt * np.cos(eps)*k + CLt0 * np.sin(eps) * (1 - eps_sensi))
+    D = CDwb0 + 2*(S_n/S_wb) * CDn0  + (S_t/S_wb) * (-dCDt*np.sin(eps)*k + CDt0 * np.cos(eps)*(1-eps_sensi))
+    return -L - D
+    
+    return -(dCLwb + (S_t/S_wb)*dCLt*(1 - eps_sensi)) - (CDwb0 + 2*(S_n/S_wb)*CDn0 + (S_t/S_wb)*CDt0)
 
 def get_Cz_u(): return 0
 
@@ -387,7 +423,8 @@ def get_Cm_alpha_dot(alpha_eq, de_eq, theta_n):
     return -2 * dCLt * VH * eps_sensi * ((l_t-x_cg)/c_wb)
 
 def get_Cm_alpha(alpha_eq,  de_eq, theta_n):
-    a = get_a()
+    alpha_t = get_alpha_t(de_eq, alpha_eq)
+    a = get_dCL(alpha_eq, 'wb') + (S_t / S_wb) * get_dCL(alpha_t, 't') * (1 - eps_sensi)
     x_cg, y_cg = get_CG(theta_n)
     h = x_cg / c_wb
     hn = get_hn(alpha_eq, de_eq)
@@ -400,19 +437,37 @@ def get_Cm_q(alpha_eq,  de_eq, theta_n):
     x_cg, y_cg = get_CG(theta_n)
     return -2 * dCLt * VH * ((l_t-x_cg)/c_wb)
 
-def get_Xu(V, alpha_eq, de_eq, theta_n, theta_0):
-    Cxu = get_Cx_u()
-    CW = get_CW(V, alpha_eq, de_eq, theta_n, theta_0)
-    return rho_air * V * S_wb * (CW * np.sin(theta_0) + 0.5 * Cxu) # Normalement c'est û mais ici c'est nul dans tous les cas
+def get_Xu(V, alpha_eq, de_eq, theta_n):
+    alpha_t = get_alpha_t(de_eq, alpha_eq)
+    alpha_n = alpha_eq + theta_n
+    eps = eps_0 + eps_sensi * alpha_eq
+    CDwb = get_CD(alpha_eq, 'wb')
+    CDn = get_CD(alpha_n, 'n')
+    CDt = get_CD(alpha_t, 't')
+    CLt = get_CL(alpha_t, 't')
+    Cx0 = -CDwb - 2*(S_n/S_wb)*CDn - (S_t/S_wb)*(CDt * np.cos(eps)+CLt*np.sin(eps))
+    return rho_air * V * S_wb * Cx0
+    # Cxu = get_Cx_u()
+    # CW = get_CW(V, alpha_eq, de_eq, theta_n, theta_0)
+    # return rho_air * V * S_wb * (CW * np.sin(theta_0) + 0.5 * Cxu) # Normalement c'est û mais ici c'est nul dans tous les cas
 
 def get_Xw(V, alpha_eq, de_eq, theta_n):
     Cx_alpha = get_Cx_alpha(alpha_eq, de_eq, theta_n)
     return 0.5 * rho_air * V * S_wb * Cx_alpha
 
 def get_Zu(V, alpha_eq, de_eq, theta_n, theta_0):
-    Czu = get_Cz_u()
-    CW = get_CW(V, alpha_eq, de_eq, theta_n, theta_0)
-    return rho_air * V * S_wb * (-CW * np.cos(theta_0) + 0.5 * Czu) # Normalement c'est û mais ici c'est nul dans tous les cas
+    alpha_t = get_alpha_t(de_eq, alpha_eq)
+    alpha_n = alpha_eq + theta_n
+    eps = eps_0 + eps_sensi * alpha_eq
+    CLwb = get_CL(alpha_eq, 'wb')
+    CDt = get_CD(alpha_t, 't')
+    CLt = get_CL(alpha_t, 't')
+    Cz0 = - CLwb - (S_t/S_wb) * (CLt*np.cos(eps) - CDt * np.sin(eps))
+    return rho_air * V * S_wb * Cz0
+
+    # Czu = get_Cz_u()
+    # CW = get_CW(V, alpha_eq, de_eq, theta_n, theta_0)
+    # return rho_air * V * S_wb * (-CW * np.cos(theta_0) + 0.5 * Czu) # Normalement c'est û mais ici c'est nul dans tous les cas
 
 def get_Zw(V, alpha_eq, de_eq, theta_n):
     CZ_alpha = get_Cz_alpha(alpha_eq, de_eq, theta_n)
@@ -426,9 +481,9 @@ def get_Z_w_dot(V, alpha_eq, de_eq, theta_n):
     Cz_alpha_dot = get_Cz_alpha_dot(alpha_eq, de_eq, theta_n)
     return 0.25 * rho_air * c_wb * S_wb * Cz_alpha_dot
 
-def get_Mu(V):
-    Cm_u = get_Cm_u()
-    return 0.5 * rho_air * V * c_wb * S_wb * Cm_u
+def get_Mu(V, alpha_eq, de_eq, theta_n):
+    Cm0 = get_Cm0(V, alpha_eq, de_eq, theta_n)
+    return rho_air * V * c_wb * S_wb * Cm0
 
 def get_Mw(V, alpha_eq, de_eq, theta_n):
     Cm_alpha = get_Cm_alpha(alpha_eq, de_eq, theta_n)
@@ -446,13 +501,13 @@ def build_A(V):
     theta_n = get_theta_n(V)
     mu = V / (0.5 * D * omega)
     alpha_eq, blade_pitch, de_eq = trim(mu, theta_n)
-    Xu = get_Xu(V, alpha_eq, de_eq, theta_n, 0)
+    Xu = get_Xu(V, alpha_eq, de_eq, theta_n)
     Xw = get_Xw(V, alpha_eq, de_eq, theta_n)
     Zu = get_Zu(V, alpha_eq, de_eq, theta_n, 0)
     Zw = get_Zw(V, alpha_eq, de_eq, theta_n)
     Zwdot = get_Z_w_dot(V, alpha_eq, de_eq, theta_n)
     Zq = get_Zq(V, alpha_eq, de_eq, theta_n)
-    Mu = get_Mu(V)
+    Mu = get_Mu(V, alpha_eq, de_eq, theta_n)
     Mw = get_Mw(V, alpha_eq, de_eq, theta_n)
     Mwdot = get_Mw_dot(alpha_eq, de_eq, theta_n)
     Mq = get_Mq(V, alpha_eq ,de_eq, theta_n)
@@ -472,18 +527,125 @@ def build_A(V):
 
     return A
 
-def get_modes(A):
+def plot_eigenvalues(A):
     vals, vecs = eig(A)
+    print(vals)
     for val in vals: plt.scatter(val.real, val.imag)
     plt.grid()
     plt.axhline(0)
     plt.axvline(0)
     plt.show()
+
+def plot_modes_decomp(A, x0, tf, idx):
+    vals, vecs = eig(A)
+    w = solve(vecs, x0)
+    n_modes = len(vals)
+    dof = len(x0)
+    t = np.linspace(0, tf, 100*tf)
+    modes = np.zeros((n_modes, dof, len(t)), dtype=complex)
+    for k in range(n_modes):
+        modes[k] = w[k] * np.outer(vecs[:, k], np.exp(vals[k] * t))
+
+    x_f = np.sum(modes, axis=0).real
+   # Tracé de la composante dof_idx
+    plt.figure(figsize=(10, 5))
+    plt.plot(t, x_f[idx], 'k-', lw=2, label=f'Total $x_{idx}(t)$')
+
+    for k in range(n_modes):
+      if vals[k].imag > 1e-6:
+        # Paire complexe conjuguée : on multiplie la partie réelle par 2
+        plt.plot(
+            t,
+            2 * modes[k, idx].real,
+            '--',
+            label=f'Mode oscillatoire (ω={vals[k].imag:.3f})',
+        )
+      elif abs(vals[k].imag) <= 1e-6:
+        # Mode purement réel
+        plt.plot(
+            t,
+            modes[k, idx].real,
+            '--',
+            label=f'Mode réel (λ={vals[k].real:.3f})',
+        )
+
+    plt.xlabel('Temps (s)')
+    plt.ylabel(f'$x_{idx}(t)$')
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+    plt.show()
     
 
-A = build_A(95)
-get_modes(A)
 
+
+A = build_A(95)
+
+# A = np.array([
+#     [-0.006868, 0.01395, 0.0, -9.81],
+#     [-0.09055, -0.3151, 235.91, 0.0],
+#     [0.0003894, -0.003366, -0.4285, 0.0],
+#     [0.0, 0.0, 1.0, 0.0],
+# ])
+# plot_eigenvalues(A)
+# print(A)
+# x0 = np.array([0.1, 0, 0, 0]) # u w q theta
+# plot_modes_decomp(A, x0, 600, 0)
+
+
+def diagnostic(V):
+    theta_n = get_theta_n(V)
+    mu = V / (0.5 * D * omega)
+    sol, info, ier, msg = fsolve(
+        lambda x: [*forces(x[0], x[1], mu, theta_n, x[2]),
+                   moment(x[0], x[1], mu, theta_n, x[2])],
+        [0, 0, 0], full_output=True)
+    alpha_eq, theta_0, de_eq = sol
+    res = np.max(np.abs(info['fvec']))
+
+    print(f"=== V = {V} m/s, mu = {mu:.4f}, theta_nac = {np.rad2deg(theta_n):.2f} deg ===")
+    print(f"Trim : converge={ier == 1}, residu max={res:.2e}")
+    print(f"  alpha = {np.rad2deg(alpha_eq):.3f} deg, theta0 = {np.rad2deg(theta_0):.3f} deg, "
+          f"de = {np.rad2deg(de_eq):.3f} deg (bornes -20 a +10)")
+
+    x_cg, y_cg = get_CG(theta_n)
+    alpha_t = get_alpha_t(de_eq, alpha_eq)
+    eps = eps_0 + eps_sensi * alpha_eq
+    print(f"CG : x_cg = {x_cg:.4f} m, y_cg = {y_cg:.4f} m, Iyy = {get_Iyy(theta_n):.0f}")
+    print(f"Empennage : alpha_t = {np.rad2deg(alpha_t):.3f} deg, eps = {np.rad2deg(eps):.3f} deg, "
+          f"CLt = {get_CL(alpha_t,'t'):.4f}, CLwb = {get_CL(alpha_eq,'wb'):.4f}")
+
+    print("Coefficients :")
+    print(f"  Cx_alpha = {get_Cx_alpha(alpha_eq, de_eq, theta_n):.4f}")
+    print(f"  Cz_alpha = {get_Cz_alpha(alpha_eq, de_eq, theta_n):.4f}")
+    print(f"  Cm_alpha = {get_Cm_alpha(alpha_eq, de_eq, theta_n):.4f}")
+    print(f"  Cm0      = {get_Cm0(V, alpha_eq, de_eq, theta_n):.5f}")
+    print(f"  Cz_q = {get_Cz_q(alpha_eq, de_eq, theta_n):.4f}, "
+          f"Cm_q = {get_Cm_q(alpha_eq, de_eq, theta_n):.4f}")
+    print(f"  Cz_adot = {get_Cz_alpha_dot(alpha_eq, de_eq, theta_n):.4f}, "
+          f"Cm_adot = {get_Cm_alpha_dot(alpha_eq, de_eq, theta_n):.4f}")
+
+    print("Derivees dimensionnelles :")
+    print(f"  Xu={get_Xu(V,alpha_eq,de_eq,theta_n):.1f}  Xw={get_Xw(V,alpha_eq,de_eq,theta_n):.1f}")
+    print(f"  Zu={get_Zu(V,alpha_eq,de_eq,theta_n,0):.1f}  Zw={get_Zw(V,alpha_eq,de_eq,theta_n):.1f}  "
+          f"Zq={get_Zq(V,alpha_eq,de_eq,theta_n):.1f}  Zwdot={get_Z_w_dot(V,alpha_eq,de_eq,theta_n):.1f}")
+    print(f"  Mu={get_Mu(V,alpha_eq,de_eq,theta_n):.1f}  Mw={get_Mw(V,alpha_eq,de_eq,theta_n):.1f}  "
+          f"Mq={get_Mq(V,alpha_eq,de_eq,theta_n):.1f}  Mwdot={get_Mw_dot(alpha_eq,de_eq,theta_n):.1f}")
+
+    A = build_A(V)
+    np.set_printoptions(precision=5, suppress=True, linewidth=150)
+    print("Matrice A (u, w, q, theta) :")
+    print(A)
+
+    vals = eig(A)[0]
+    print("Valeurs propres :")
+    for v in vals:
+        wn = abs(v)
+        zeta = -v.real / wn if wn > 0 else np.nan
+        per = 2*np.pi/abs(v.imag) if abs(v.imag) > 1e-9 else np.inf
+        print(f"  {v:.5f} | wn = {wn:.4f} rad/s, zeta = {zeta:.4f}, periode = {per:.2f} s")
+    return A
+
+diagnostic(95)
 
 
 
