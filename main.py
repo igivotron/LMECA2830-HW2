@@ -62,6 +62,9 @@ shaft_pitch  = np.sort(df["shaft_pitch_deg"].unique())
 df = df.sort_values(["theta0_deg", "V_mps", "shaft_pitch_deg"])
 shape = (len(theta0), len(V), len(shaft_pitch))
 
+V_grid = V.copy()
+shaft_pitch_grid = shaft_pitch.copy()
+
 outputs = ["CHx", "CT", "CQ"]
 interp = {name: RegularGridInterpolator((theta0, V, shaft_pitch), df[name].to_numpy().reshape(shape), method="linear", bounds_error=False, fill_value=None,) for name in outputs} #Thx Claude
 
@@ -256,6 +259,17 @@ def moment(alpha, theta_0, mu, shaft_pitch, de):
     return M_wing - np.cross(Ft, d_t) - np.cross(Fwb, d_wb) - np.cross(Fr, d_r) - np.cross(Fn + Wn, d_n) - np.cross(Wb, d_b)
 
 
+def test_sol(mu, shaft_pitch, sol, info, ier):
+    alpha, th0, de = sol
+    Vtrim = mu * omega * D * 0.5
+    return (ier == 1
+          and np.max(np.abs(info['fvec'])) < 1e-8
+          and np.deg2rad(-20) <= de <= np.deg2rad(10)
+          and theta0.min() <= np.rad2deg(th0) <= theta0.max()
+          and shaft_pitch_grid.min() <= np.rad2deg(alpha + shaft_pitch) <= shaft_pitch_grid.max()
+          and V_grid.min() <= Vtrim <= V_grid.max())
+
+
 def trim(mu, shaft_pitch, x0=[0,0,0]):
     # Interogation: Theta_0 c'est bien le blade pitch *débile*
     def func(x):
@@ -263,18 +277,54 @@ def trim(mu, shaft_pitch, x0=[0,0,0]):
         F = forces(alpha, theta_0, mu, shaft_pitch, de)
         M = moment(alpha, theta_0, mu, shaft_pitch, de)
         return [F[0], F[1], M]
-    sol = fsolve(func, x0)
-    return sol
 
+    try: sol, info, ier, _ = fsolve(func, x0, full_output=True)
+    except Exception: return np.array([np.nan, np.nan, np.nan]), False
+    return sol, test_sol(mu, shaft_pitch, sol, info, ier)
 
-theta_hover, theta_n_hover = compute_pitch_hover()
-trim_hover = compute_trim_hover(theta_n_hover)
+def Q5():
+    mus = np.linspace(0, 0.5, 100)
+    thetans = np.linspace(0, 0.5*np.pi, 100)
+    res = np.full((3, len(thetans), len(mus)), np.nan)
+    default = [[-0.2, 0.08, 0.0], [0.05, 0.2, 0.0], [0.0, 0.0, 0.0], [-0.1, 0.3, -0.1]]
+    prev_col = [None] * len(mus)    
+    for j in reversed(range(len(thetans))):          # theta_nac de 90 vers 0
+        last = None                                  # voisin en mu (meme theta_nac)
+        for i, mu in enumerate(mus):
+            guesses = [g for g in (last, prev_col[i]) if g is not None] + default
+            for g0 in guesses:                       # plusieurs essais
+                sol, ok = trim(mu, thetans[j], g0)
+                if ok:
+                    res[:, j, i] = sol
+                    last = sol
+                    prev_col[i] = sol                # voisin en theta_nac (meme mu)
+                    break
 
-print(f"Pitch angle for hover: {np.rad2deg(theta_hover):.2f} degrees")
-print(f"Pitch angle for hover nacelle: {np.rad2deg(theta_n_hover):.2f} degrees")
-print(f"Trim pitch angle for hover: {np.rad2deg(trim_hover):.2f} degrees")
+    np.savez("trim_maps.npz", mus=mus, thn=thetans, res=res)
 
+def Q6():
+    data = np.load("trim_maps.npz")
+    mus, thn, res = data["mus"], data["thn"], data["res"]
+    Rr = 0.5 * D
+    K = rho_air * A_rotor * (omega * Rr)**2
+    ratio = np.full((len(thn), len(mus)), np.nan)
+    eta   = np.full((len(thn), len(mus)), np.nan)
 
+    for j in range(len(thn)):
+        for i in range(len(mus)):
+            alpha, th0, de = res[:, j, i]
+            if np.isnan(alpha): continue
+            Vt = mus[i] * omega * Rr
+            alpha_r = alpha + thn[j]
+            theta1s = stabilator(de, Vt)
+            T = compute_CT(th0, Vt, alpha_r, theta1s) * K
+            H = compute_CHx(th0, Vt, alpha_r, theta1s) * K
+            P = 2 * compute_CQ(th0, Vt, alpha_r) * K * Rr * omega
+            ratio[j, i] = P / (2 * P_max)
+            if Vt > 5:                                  # eta n'a pas de sens en hover
+                eta[j, i] = 2 * (T*np.cos(alpha_r) - H*np.sin(alpha_r)) * Vt / P
+
+    np.savez("power_ratio.npz", mus=mus, thn=thn, ratio=ratio, eta=eta)
 
 #################
 ##### PART2 #####
@@ -500,7 +550,8 @@ def get_Mq(V, alpha_eq, de_eq, theta_n):
 def build_A(V):
     theta_n = get_theta_n(V)
     mu = V / (0.5 * D * omega)
-    alpha_eq, blade_pitch, de_eq = trim(mu, theta_n)
+    sol, _ = trim(mu, theta_n)
+    alpha_eq, blade_pitch, de_eq = sol
     Xu = get_Xu(V, alpha_eq, de_eq, theta_n)
     Xw = get_Xw(V, alpha_eq, de_eq, theta_n)
     Zu = get_Zu(V, alpha_eq, de_eq, theta_n, 0)
@@ -575,21 +626,76 @@ def plot_modes_decomp(A, x0, tf, idx):
     plt.grid(True, alpha=0.3)
     plt.show()
     
+def test_power(V, theta_n=None):
+    """Diagnostic de puissance au trim : valeurs de CT, CHx, CQ, rendement de propulsion."""
+    if theta_n is None:
+        theta_n = get_theta_n(V)
+    Rr = 0.5 * D
+    mu = V / (omega * Rr)
+
+    best = None
+    for g0 in ([0.1, 0.3, 0.0], [0.0, 0.0, 0.0], [-0.2, 0.08, 0.0], [0.05, 0.2, 0.0]):
+        sol, ok = trim(mu, theta_n, g0)
+        if ok:
+            best = sol
+            break
+    if best is None:
+        print(f"Pas de trim valide à V={V} m/s, theta_nac={np.rad2deg(theta_n):.1f} deg")
+        return
+    alpha, th0, de = best
+    alpha_r = alpha + theta_n
+
+    th1s = stabilator(de, V)
+    CT  = compute_CT(th0, V, alpha_r, th1s)
+    CHx = compute_CHx(th0, V, alpha_r, th1s)
+    CQ  = compute_CQ(th0, V, alpha_r)
+
+    K = rho_air * A_rotor * (omega * Rr)**2          # N
+    T = CT * K                                       # poussée par rotor
+    H = CHx * K                                      # force dans le plan du rotor
+    Q = CQ * K * Rr                                  # couple par rotor
+    P_shaft = 2 * Q * omega                          # puissance totale aux arbres
+    ratio = P_shaft / (2 * P_max)
+
+    X_r = 2 * (T * np.cos(alpha_r) - H * np.sin(alpha_r))   # force des rotors le long de V
+    P_prop = X_r * V
+    eta = P_prop / P_shaft if P_shaft != 0 else np.nan
+
+    print(f"V = {V} m/s, mu = {mu:.4f}, theta_nac = {np.rad2deg(theta_n):.1f} deg")
+    print(f"alpha = {np.rad2deg(alpha):.2f} deg, theta0 = {np.rad2deg(th0):.2f} deg, "
+          f"de = {np.rad2deg(de):.2f} deg, alpha_r = {np.rad2deg(alpha_r):.2f} deg")
+    print(f"theta0 dans le CSV : [{theta0.min():.1f}, {theta0.max():.1f}] deg  "
+          f"| V dans le CSV : [{V_grid.min():.1f}, {V_grid.max():.1f}] m/s  "
+          f"| shaft_pitch dans le CSV : [{shaft_pitch_grid.min():.1f}, {shaft_pitch_grid.max():.1f}] deg")
+    print(f"CT = {CT:.5f}, CHx = {CHx:.5f}, CQ = {CQ:.6f}")
+    print(f"T par rotor = {T:.0f} N, H = {H:.0f} N, Q = {Q:.0f} N.m")
+    print(f"Puissance aux arbres = {P_shaft/1e3:.0f} kW -> ratio = {ratio:.3f}")
+    print(f"Force des rotors le long de V = {X_r:.0f} N, puissance de propulsion = {P_prop/1e3:.0f} kW")
+    print(f"Rendement de propulsion eta = {eta:.3f}   (attendu : 0.6 a 0.9)")
+    return dict(alpha=alpha, th0=th0, de=de, CT=CT, CHx=CHx, CQ=CQ, ratio=ratio, eta=eta)
 
 
+if __name__ == "__main__":
+    theta_hover, theta_n_hover = compute_pitch_hover()
+    trim_hover = compute_trim_hover(theta_n_hover)
 
-A = build_A(95)
+    print(f"Pitch angle for hover: {np.rad2deg(theta_hover):.2f} degrees")
+    print(f"Pitch angle for hover nacelle: {np.rad2deg(theta_n_hover):.2f} degrees")
+    print(f"Trim pitch angle for hover: {np.rad2deg(trim_hover):.2f} degrees")
 
-A = np.array([
-    [-0.006868, 0.01395, 0.0, -9.81],
-    [-0.09055, -0.3151, 235.91, 0.0],
-    [0.0003894, -0.003366, -0.4285, 0.0],
-    [0.0, 0.0, 1.0, 0.0],
-])
-plot_eigenvalues(A)
-print(A)
-x0 = np.array([0.1, 0, 0, 0]) # u w q theta
-plot_modes_decomp(A, x0, 600, 0)
+    Q6()
+
+    A = build_A(95)
+
+    A = np.array([
+        [-0.006868, 0.01395, 0.0, -9.81],
+        [-0.09055, -0.3151, 235.91, 0.0],
+        [0.0003894, -0.003366, -0.4285, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+    ])
+    plot_eigenvalues(A)
+    x0 = np.array([0.1, 0, 0, 0]) # u w q theta
+    plot_modes_decomp(A, x0, 600, 0)
 
 
 
