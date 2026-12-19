@@ -396,18 +396,6 @@ def get_dCDdalpha(alpha, type, h=1e-3):
     f2 = get_CD(alpha + h, type)
     return (f2 - f1) / (2*h)
 
-
-def get_CW(V, alpha_eq, de_eq, theta_n, theta_0):
-    # CW = -Cz sinon en utilisant la masse on prend le rotor avec 
-    alpha_t = get_alpha_t(de_eq, alpha_eq)
-    CLwb = get_CL(alpha_eq, 'wb')
-    eps = eps_0 + eps_sensi * alpha_eq
-    Clt = get_CL(alpha_t, 't')
-    Cz = - CLwb - (S_t/S_wb) * Clt * np.cos(eps)
-    # return - Cz * np.cos(theta_0)
-    ### c'est pas bon, faut utiliser Cx ?
-    return 2*W_tot / (rho_air * S_wb * V**2) 
-
 def get_Cx_alpha(alpha_eq, de_eq, theta_nac):
     alpha_t = get_alpha_t(de_eq, alpha_eq)
     alpha_n = alpha_eq + theta_nac
@@ -736,6 +724,16 @@ def P2Q5(rotors=True, N=181):
 #################
 ##### PART3 #####
 #################
+def Cx(alpha, alpha_eq, de_eq, theta_n):
+    alpha_t = get_alpha_t(de_eq, alpha_eq)
+    alpha_n = alpha_eq + theta_n
+    CDwb = get_CD(alpha_eq, 'wb')
+    CDn = get_CD(alpha_n, 'n')
+    CDt = get_CD(alpha_t, 't')
+    CLwb = get_CL(alpha_eq, 'wb')
+    CLt = get_CL(alpha_t, 't')
+
+    return -(CDwb + 2 * (S_n/S_wb) * CDn) * np.cos(alp)
 
 if __name__ == "__main__":
     theta_hover, theta_n_hover = compute_pitch_hover()
