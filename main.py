@@ -178,6 +178,28 @@ def compute_CHx(theta_0, V, shaft_pitch, theta1s):
     CHx0 = compute_CHx0(theta_0, V, shaft_pitch)
     return CHx0 - CT0 * theta1s
 
+#TODO: pas sur que les pas soient suffisemment grand
+def get_dCTdV(V, theta0, alpha_r, de, h=0.5):
+    f1 = compute_CT(theta0, V-h, alpha_r, stabilator(de, V-h))
+    f2 = compute_CT(theta0, V+h, alpha_r, stabilator(de, V+h))
+    return (f2 - f1)/(2*h)
+
+def get_dCTdalpha(V, theta0, alpha_r, de, h=np.radians(0.5)):
+    f1 = compute_CT(theta0, V, alpha_r-h, stabilator(de, V))
+    f2 = compute_CT(theta0, V, alpha_r+h, stabilator(de, V))
+    return (f2 - f1)/(2*h)
+
+def get_dCHxdV(V, theta0, alpha_r, de, h=0.5):
+    f1 = compute_CHx(theta0, V-h, alpha_r, stabilator(de, V-h))
+    f2 = compute_CHx(theta0, V+h, alpha_r, stabilator(de, V+h))
+    return (f2 - f1)/(2*h)
+
+def get_dCHxdalpha(V, theta0, alpha_r, de, h=np.radians(0.5)):
+    f1 = compute_CHx(theta0, V, alpha_r-h, stabilator(de, V))
+    f2 = compute_CHx(theta0, V, alpha_r+h, stabilator(de, V))
+    return (f2 - f1)/(2*h)
+
+
 def forces(alpha, theta_0, mu, shaft_pitch, de):
     V = mu * omega * D / 2
     theta1s = stabilator(de, V)
@@ -284,6 +306,7 @@ def trim(mu, shaft_pitch, x0=[0,0,0]):
 
 def Q5():
     mus = np.linspace(0, 0.5, 100)
+    print(mus)
     thetans = np.linspace(0, 0.5*np.pi, 100)
     res = np.full((3, len(thetans), len(mus)), np.nan)
     default = [[-0.2, 0.08, 0.0], [0.05, 0.2, 0.0], [0.0, 0.0, 0.0], [-0.1, 0.3, -0.1]]
@@ -347,8 +370,8 @@ def get_VH(theta_n):
 
 def get_hn(alpha_eq, de_eq):
     alpha_t = get_alpha_t(de_eq, alpha_eq)
-    a_wb = get_dCL(alpha_eq, 'wb')
-    a_t_eff = (S_t / S_wb) * get_dCL(alpha_t, 't') * (1 - eps_sensi)
+    a_wb = get_dCLdalpha(alpha_eq, 'wb')
+    a_t_eff = (S_t / S_wb) * get_dCLdalpha(alpha_t, 't') * (1 - eps_sensi)
     a = a_wb + a_t_eff
 
     x_n = (a_wb * l_wb + a_t_eff * l_t) / a
@@ -362,13 +385,13 @@ def get_theta_n(V):
     if V > Vout: return 0
     return 0.5 * np.pi * (Vout - V)/(Vout - Vin)
 
-def get_dCL(alpha, type, h=1e-3):
+def get_dCLdalpha(alpha, type, h=1e-3):
     ### Différence centrée parce que même les fénéants ont des standards
     f1 = get_CL(alpha - h, type)
     f2 = get_CL(alpha + h, type)
     return (f2 - f1) / (2*h)
 
-def get_dCD(alpha, type, h=1e-3):
+def get_dCDdalpha(alpha, type, h=1e-3):
     f1 = get_CD(alpha - h, type)
     f2 = get_CD(alpha + h, type)
     return (f2 - f1) / (2*h)
@@ -393,10 +416,10 @@ def get_Cx_alpha(alpha_eq, de_eq, theta_nac):
     CDt0 = get_CD(alpha_t, 't')
     eps = alpha_eq * eps_sensi + eps_0
 
-    dCDwb = get_dCD(alpha_eq, 'wb')
-    dCDn = get_dCD(alpha_n, 'n')
-    dCDt = get_dCD(alpha_t, 't')
-    dCLt = get_dCL(alpha_t, 't')
+    dCDwb = get_dCDdalpha(alpha_eq, 'wb')
+    dCDn = get_dCDdalpha(alpha_n, 'n')
+    dCDt = get_dCDdalpha(alpha_t, 't')
+    dCLt = get_dCLdalpha(alpha_t, 't')
 
     k = 1 - eps_sensi
 
@@ -439,9 +462,9 @@ def get_Cz_alpha(alpha_eq, de_eq, theta_nac_eq):
     CDt0 = get_CD(alpha_t, 't')
     CLt0 = get_CL(alpha_t, 't')
 
-    dCLwb = get_dCL(alpha_eq, 'wb')
-    dCLt = get_dCL(alpha_t, 't')
-    dCDt = get_dCD(alpha_t, 't')
+    dCLwb = get_dCLdalpha(alpha_eq, 'wb')
+    dCLt = get_dCLdalpha(alpha_t, 't')
+    dCDt = get_dCDdalpha(alpha_t, 't')
     
     k = 1 - eps_sensi
 
@@ -455,26 +478,26 @@ def get_Cz_u(): return 0
 
 def get_Cz_q(alpha_eq, de_eq, theta_n):
     alpha_t = get_alpha_t(de_eq, alpha_eq)
-    dCLt = get_dCL(alpha_t, 't')
+    dCLt = get_dCLdalpha(alpha_t, 't')
     VH = get_VH(theta_n)
     return -2 * dCLt * VH
 
 def get_Cz_alpha_dot(alpha_eq, de_eq, theta_n):
     alpha_t = get_alpha_t(de_eq, alpha_eq)
-    dCLt = get_dCL(alpha_t, 't')
+    dCLt = get_dCLdalpha(alpha_t, 't')
     VH = get_VH(theta_n)
     return -2 * dCLt * VH * eps_sensi
 
 def get_Cm_alpha_dot(alpha_eq, de_eq, theta_n):
     alpha_t = get_alpha_t(de_eq, alpha_eq)
-    dCLt = get_dCL(alpha_t, 't')
+    dCLt = get_dCLdalpha(alpha_t, 't')
     VH = get_VH(theta_n)
     x_cg, y_cg = get_CG(theta_n)
     return -2 * dCLt * VH * eps_sensi * ((l_t-x_cg)/c_wb)
 
 def get_Cm_alpha(alpha_eq,  de_eq, theta_n):
     alpha_t = get_alpha_t(de_eq, alpha_eq)
-    a = get_dCL(alpha_eq, 'wb') + (S_t / S_wb) * get_dCL(alpha_t, 't') * (1 - eps_sensi)
+    a = get_dCLdalpha(alpha_eq, 'wb') + (S_t / S_wb) * get_dCLdalpha(alpha_t, 't') * (1 - eps_sensi)
     x_cg, y_cg = get_CG(theta_n)
     h = x_cg / c_wb
     hn = get_hn(alpha_eq, de_eq)
@@ -482,7 +505,7 @@ def get_Cm_alpha(alpha_eq,  de_eq, theta_n):
 
 def get_Cm_q(alpha_eq,  de_eq, theta_n):
     alpha_t = get_alpha_t(de_eq, alpha_eq)
-    dCLt = get_dCL(alpha_t, 't')
+    dCLt = get_dCLdalpha(alpha_t, 't')
     VH = get_VH(theta_n)
     x_cg, y_cg = get_CG(theta_n)
     return -2 * dCLt * VH * ((l_t-x_cg)/c_wb)
@@ -547,13 +570,81 @@ def get_Mq(V, alpha_eq, de_eq, theta_n):
     Cm_q = get_Cm_q(alpha_eq, de_eq, theta_n)
     return 0.25 * rho_air * V * c_wb**2 * S_wb * Cm_q
 
-def build_A(V):
+def get_Xu_rotor(V, alpha_eq, de_eq, theta_n, theta_0):
+    alpha_r = alpha_eq + theta_n
+    dCTdV = get_dCTdV(V, theta_0, alpha_r, de_eq)
+    dCHcdV = get_dCHxdV(V, theta_0, alpha_r, de_eq)
+    return 2 * rho_air * A_rotor * (0.5*D*omega)**2 *(dCTdV * np.cos(alpha_r) - dCHcdV * np.sin(alpha_r))
+
+def get_Zu_rotor(V, alpha_eq, de_eq, theta_n, theta_0):
+    alpha_r = alpha_eq + theta_n
+    dCTdV = get_dCTdV(V, theta_0, alpha_r, de_eq)
+    dCHcdV = get_dCHxdV(V, theta_0, alpha_r, de_eq)
+    return -2 * rho_air * A_rotor * (0.5*D*omega)**2 *(dCTdV * np.sin(alpha_r) + dCHcdV * np.cos(alpha_r))
+
+def get_Xw_rotor(V, alpha_eq, de_eq, theta_n, theta_0):
+    alpha_r = alpha_eq + theta_n
+    dCTdalpha = get_dCTdalpha(V, theta_0, alpha_r, de_eq)
+    dCHcdalpha = get_dCHxdalpha(V, theta_0, alpha_r, de_eq)
+    return 2 * rho_air * A_rotor * (0.5*D*omega)**2 *(dCTdalpha * np.cos(alpha_r) - dCHcdalpha * np.sin(alpha_r)) / V
+
+def get_Zw_rotor(V, alpha_eq, de_eq, theta_n, theta_0):
+    alpha_r = alpha_eq + theta_n
+    dCTdalpha = get_dCTdalpha(V, theta_0, alpha_r, de_eq)
+    dCHcdalpha = get_dCHxdalpha(V, theta_0, alpha_r, de_eq)
+    return -2 * rho_air * A_rotor * (0.5*D*omega)**2 *(dCTdalpha * np.sin(alpha_r) + dCHcdalpha * np.cos(alpha_r)) / V
+
+def get_Mu_rotor(V, alpha_eq, de_eq, theta_n, theta_0):
+    R = np.array([[np.cos(alpha_eq), np.sin(alpha_eq)], [-np.sin(alpha_eq), np.cos(alpha_eq)]])
+    x_cg, y_cg = get_CG(theta_n)
+    d = np.array([x_cg - l_nac + l_hub * np.cos(theta_n), y_cg - l_hub * np.sin(theta_n)])
+    Xu = get_Xu_rotor(V, alpha_eq, de_eq, theta_n, theta_0)
+    Zu = get_Zu_rotor(V, alpha_eq, de_eq, theta_n, theta_0)
+    X = np.array([Xu, Zu])
+    return np.cross(X, R@d)
+
+def get_Mw_rotor(V, alpha_eq, de_eq, theta_n, theta_0):
+    R = np.array([[np.cos(alpha_eq), np.sin(alpha_eq)], [-np.sin(alpha_eq), np.cos(alpha_eq)]])
+    x_cg, y_cg = get_CG(theta_n)
+    d = np.array([x_cg - l_nac + l_hub * np.cos(theta_n), y_cg - l_hub * np.sin(theta_n)])
+    Xw = get_Xw_rotor(V, alpha_eq, de_eq, theta_n, theta_0)
+    Zw = get_Zw_rotor(V, alpha_eq, de_eq, theta_n, theta_0)
+    X = np.array([Xw, Zw])
+    return np.cross(X, R@d)
+
+def get_Xq_rotor(V, alpha_eq, de_eq, theta_n, theta_0):
+    R = np.array([[np.cos(alpha_eq), np.sin(alpha_eq)], [-np.sin(alpha_eq), np.cos(alpha_eq)]])
+    x_cg, y_cg = get_CG(theta_n)
+    d = R @ np.array([x_cg - l_nac + l_hub * np.cos(theta_n), y_cg - l_hub * np.sin(theta_n)])
+    Xu = get_Xu_rotor(V, alpha_eq, de_eq, theta_n, theta_0)
+    Xw = get_Xw_rotor(V, alpha_eq, de_eq, theta_n, theta_0)
+    return Xu * d[1] - Xw * d[0]
+
+def get_Zq_rotor(V, alpha_eq, de_eq, theta_n, theta_0):
+    R = np.array([[np.cos(alpha_eq), np.sin(alpha_eq)], [-np.sin(alpha_eq), np.cos(alpha_eq)]])
+    x_cg, y_cg = get_CG(theta_n)
+    d = R @ np.array([x_cg - l_nac + l_hub * np.cos(theta_n), y_cg - l_hub * np.sin(theta_n)])
+    Zu = get_Zu_rotor(V, alpha_eq, de_eq, theta_n, theta_0)
+    Zw = get_Zw_rotor(V, alpha_eq, de_eq, theta_n, theta_0)
+    return Zu * d[1] - Zw * d[0]
+
+def get_Mq_rotor(V, alpha_eq, de_eq, theta_n, theta_0):
+    R = np.array([[np.cos(alpha_eq), np.sin(alpha_eq)], [-np.sin(alpha_eq), np.cos(alpha_eq)]])
+    x_cg, y_cg = get_CG(theta_n)
+    d = np.array([x_cg - l_nac + l_hub * np.cos(theta_n), y_cg - l_hub * np.sin(theta_n)])
+    Xq = get_Xq_rotor(V, alpha_eq, de_eq, theta_n, theta_0)
+    Zq = get_Zq_rotor(V, alpha_eq, de_eq, theta_n, theta_0)
+    X = np.array([Xq, Zq])
+    return np.cross(X, R@d)
+
+def build_A(V, rotor=0):
     theta_n = get_theta_n(V)
     mu = V / (0.5 * D * omega)
     sol, _ = trim(mu, theta_n)
     alpha_eq, blade_pitch, de_eq = sol
     Xu = get_Xu(V, alpha_eq, de_eq, theta_n)
     Xw = get_Xw(V, alpha_eq, de_eq, theta_n)
+    Xq = 0.0
     Zu = get_Zu(V, alpha_eq, de_eq, theta_n, 0)
     Zw = get_Zw(V, alpha_eq, de_eq, theta_n)
     Zwdot = get_Z_w_dot(V, alpha_eq, de_eq, theta_n)
@@ -564,9 +655,21 @@ def build_A(V):
     Mq = get_Mq(V, alpha_eq ,de_eq, theta_n)
     Iyy = get_Iyy(theta_n)
 
+    if rotor:
+        Xu += get_Xu_rotor(V, alpha_eq, de_eq, theta_n, blade_pitch)
+        Xw += get_Xw_rotor(V, alpha_eq, de_eq, theta_n, blade_pitch)
+        Xq += get_Xq_rotor(V, alpha_eq, de_eq, theta_n, blade_pitch)
+        Zu += get_Zu_rotor(V, alpha_eq, de_eq, theta_n, blade_pitch)
+        Zw += get_Zw_rotor(V, alpha_eq, de_eq, theta_n, blade_pitch)
+        Zq += get_Zq_rotor(V, alpha_eq, de_eq, theta_n, blade_pitch)
+        Mu += get_Mu_rotor(V, alpha_eq, de_eq, theta_n, blade_pitch)
+        Mw += get_Mw_rotor(V, alpha_eq, de_eq, theta_n, blade_pitch)
+        Mq += get_Mq_rotor(V, alpha_eq, de_eq, theta_n, blade_pitch)
+
     A = np.zeros((4,4))
     A[0,0] = Xu/m_tot
     A[0, 1] = Xw/m_tot
+    A[0, 2] = Xq / m_tot 
     A[0, 3] = -g
     A[1, 0] = Zu / (m_tot - Zwdot)
     A[1, 1] = Zw / (m_tot - Zwdot)
@@ -575,6 +678,8 @@ def build_A(V):
     A[2, 1] = (Mw + (Zw*Mwdot)/(m_tot - Zwdot))/Iyy
     A[2, 2] = (Mq + ((Zq + m_tot * V)*Mwdot)/(m_tot - Zwdot))/Iyy
     A[3, 2] = 1
+
+
 
     return A
 
@@ -605,75 +710,32 @@ def plot_modes_decomp(A, x0, tf, idx):
     for k in range(n_modes):
       if vals[k].imag > 1e-6:
         # Paire complexe conjuguée : on multiplie la partie réelle par 2
-        plt.plot(
-            t,
-            2 * modes[k, idx].real,
-            '--',
-            label=f'Mode oscillatoire (ω={vals[k].imag:.3f})',
-        )
+        plt.plot(t, 2 * modes[k, idx].real, '--', label=f'Mode oscillatoire (ω={vals[k].imag:.3f})')
       elif abs(vals[k].imag) <= 1e-6:
-        # Mode purement réel
-        plt.plot(
-            t,
-            modes[k, idx].real,
-            '--',
-            label=f'Mode réel (λ={vals[k].real:.3f})',
-        )
+        plt.plot(t, modes[k, idx].real, '--', label=f'Mode réel (λ={vals[k].real:.3f})')
 
     plt.xlabel('Temps (s)')
     plt.ylabel(f'$x_{idx}(t)$')
     plt.legend()
     plt.grid(True, alpha=0.3)
     plt.show()
-    
-def test_power(V, theta_n=None):
-    """Diagnostic de puissance au trim : valeurs de CT, CHx, CQ, rendement de propulsion."""
-    if theta_n is None:
-        theta_n = get_theta_n(V)
-    Rr = 0.5 * D
-    mu = V / (omega * Rr)
 
-    best = None
-    for g0 in ([0.1, 0.3, 0.0], [0.0, 0.0, 0.0], [-0.2, 0.08, 0.0], [0.05, 0.2, 0.0]):
-        sol, ok = trim(mu, theta_n, g0)
-        if ok:
-            best = sol
-            break
-    if best is None:
-        print(f"Pas de trim valide à V={V} m/s, theta_nac={np.rad2deg(theta_n):.1f} deg")
-        return
-    alpha, th0, de = best
-    alpha_r = alpha + theta_n
 
-    th1s = stabilator(de, V)
-    CT  = compute_CT(th0, V, alpha_r, th1s)
-    CHx = compute_CHx(th0, V, alpha_r, th1s)
-    CQ  = compute_CQ(th0, V, alpha_r)
+def P2Q5(rotors=True, N=181):
+    Vs = np.linspace(5, 95, N)
+    eigs = np.full((N, 4), np.nan + 0j)
+    for i, V in enumerate(Vs):
+        A = build_A(V, rotors)
+        if A is None: continue
+        eigs[i] = np.sort_complex(eig(A)[0])
+    mus = Vs / (0.5 * D * omega)
+    np.savez("eigs_rotors.npz" if rotors else "eigs_norotors.npz", Vs=Vs, mus=mus, eigs=eigs)
+    return Vs, mus, eigs
 
-    K = rho_air * A_rotor * (omega * Rr)**2          # N
-    T = CT * K                                       # poussée par rotor
-    H = CHx * K                                      # force dans le plan du rotor
-    Q = CQ * K * Rr                                  # couple par rotor
-    P_shaft = 2 * Q * omega                          # puissance totale aux arbres
-    ratio = P_shaft / (2 * P_max)
 
-    X_r = 2 * (T * np.cos(alpha_r) - H * np.sin(alpha_r))   # force des rotors le long de V
-    P_prop = X_r * V
-    eta = P_prop / P_shaft if P_shaft != 0 else np.nan
-
-    print(f"V = {V} m/s, mu = {mu:.4f}, theta_nac = {np.rad2deg(theta_n):.1f} deg")
-    print(f"alpha = {np.rad2deg(alpha):.2f} deg, theta0 = {np.rad2deg(th0):.2f} deg, "
-          f"de = {np.rad2deg(de):.2f} deg, alpha_r = {np.rad2deg(alpha_r):.2f} deg")
-    print(f"theta0 dans le CSV : [{theta0.min():.1f}, {theta0.max():.1f}] deg  "
-          f"| V dans le CSV : [{V_grid.min():.1f}, {V_grid.max():.1f}] m/s  "
-          f"| shaft_pitch dans le CSV : [{shaft_pitch_grid.min():.1f}, {shaft_pitch_grid.max():.1f}] deg")
-    print(f"CT = {CT:.5f}, CHx = {CHx:.5f}, CQ = {CQ:.6f}")
-    print(f"T par rotor = {T:.0f} N, H = {H:.0f} N, Q = {Q:.0f} N.m")
-    print(f"Puissance aux arbres = {P_shaft/1e3:.0f} kW -> ratio = {ratio:.3f}")
-    print(f"Force des rotors le long de V = {X_r:.0f} N, puissance de propulsion = {P_prop/1e3:.0f} kW")
-    print(f"Rendement de propulsion eta = {eta:.3f}   (attendu : 0.6 a 0.9)")
-    return dict(alpha=alpha, th0=th0, de=de, CT=CT, CHx=CHx, CQ=CQ, ratio=ratio, eta=eta)
-
+#################
+##### PART3 #####
+#################
 
 if __name__ == "__main__":
     theta_hover, theta_n_hover = compute_pitch_hover()
@@ -683,16 +745,19 @@ if __name__ == "__main__":
     print(f"Pitch angle for hover nacelle: {np.rad2deg(theta_n_hover):.2f} degrees")
     print(f"Trim pitch angle for hover: {np.rad2deg(trim_hover):.2f} degrees")
 
-    Q6()
+    # Q5()
+    # Q6()
+    # P2Q5()
+    A = build_A(50, 1)
+    # print(A)
 
-    A = build_A(95)
-
-    A = np.array([
-        [-0.006868, 0.01395, 0.0, -9.81],
-        [-0.09055, -0.3151, 235.91, 0.0],
-        [0.0003894, -0.003366, -0.4285, 0.0],
-        [0.0, 0.0, 1.0, 0.0],
-    ])
+    # Matrice des slides
+    # A = np.array([
+    #     [-0.006868, 0.01395, 0.0, -9.81],
+    #     [-0.09055, -0.3151, 235.91, 0.0],
+    #     [0.0003894, -0.003366, -0.4285, 0.0],
+    #     [0.0, 0.0, 1.0, 0.0],
+    # ])
     plot_eigenvalues(A)
     x0 = np.array([0.1, 0, 0, 0]) # u w q theta
     plot_modes_decomp(A, x0, 600, 0)

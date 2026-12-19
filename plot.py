@@ -66,3 +66,31 @@ ax.set_xlabel(r"$\mu$"); ax.set_ylabel(r"$\theta_{nac}$ (deg)")
 ax.set_title(r"Rendement de propulsion (rouge : $\eta>1$)")
 plt.tight_layout()
 plt.savefig("eta_map.pdf"); plt.show()
+
+
+
+
+### Valeurs propres ###
+dataV = np.load("eigs_rotors.npz")
+Vs, mus, eigs = dataV["Vs"], dataV["mus"], dataV["eigs"]
+
+fig, axs = plt.subplots(1, 3, figsize=(17, 4.8))
+
+# 1) lieu des racines, couleur = V
+for k in range(4):
+    sc = axs[0].scatter(eigs[:, k].real, eigs[:, k].imag, c=Vs, cmap="viridis", s=8)
+fig.colorbar(sc, ax=axs[0], label="V (m/s)")
+axs[0].axhline(0, color="k", lw=.5); axs[0].axvline(0, color="k", lw=.5)
+axs[0].set_xlabel("Re(λ) [1/s]"); axs[0].set_ylabel("Im(λ) [rad/s]"); axs[0].grid(alpha=.3)
+
+# 2) frequence et amortissement des modes oscillants, 3) T_1/2 de tous les modes
+for k in range(4):
+    lam = eigs[:, k]
+    osc = np.abs(lam.imag) > 1e-9
+    wn = np.where(osc, np.abs(lam), np.nan)
+    zeta = np.where(osc, -lam.real / np.abs(lam), np.nan)
+    axs[1].plot(mus[lam.imag >= 0], wn[lam.imag >= 0], ".", ms=3, label=f"racine {k}" if k == 0 else None)
+    axs[2].plot(mus, np.log(2) / np.maximum(np.abs(lam.real), 1e-12), ".", ms=3)
+axs[1].set_xlabel(r"$\mu$"); axs[1].set_ylabel(r"$\omega_n$ [rad/s]"); axs[1].grid(alpha=.3)
+axs[2].set_yscale("log"); axs[2].set_xlabel(r"$\mu$"); axs[2].set_ylabel(r"$T_{1/2}$ [s]"); axs[2].grid(alpha=.3)
+plt.tight_layout(); plt.savefig("P2Q5.png", dpi=200); plt.show()
