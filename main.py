@@ -171,12 +171,12 @@ def check_hover(theta, shaft_pitch):
 def compute_CT(theta_0, V, shaft_pitch, theta1s):
     CT0 = compute_CT0(theta_0, V, shaft_pitch)
     CHx0 = compute_CHx0(theta_0, V, shaft_pitch)
-    return CT0 + CHx0 * theta1s
+    return CT0 - CHx0 * theta1s
 
 def compute_CHx(theta_0, V, shaft_pitch, theta1s):
     CT0 = compute_CT0(theta_0, V, shaft_pitch)
     CHx0 = compute_CHx0(theta_0, V, shaft_pitch)
-    return CHx0 - CT0 * theta1s
+    return CHx0 + CT0 * theta1s
 
 #TODO: pas sur que les pas soient suffisemment grand
 def get_dCTdV(V, theta0, alpha_r, de, h=0.5):
@@ -724,16 +724,6 @@ def P2Q5(rotors=True, N=181):
 #################
 ##### PART3 #####
 #################
-def Cx(alpha, alpha_eq, de_eq, theta_n):
-    alpha_t = get_alpha_t(de_eq, alpha_eq)
-    alpha_n = alpha_eq + theta_n
-    CDwb = get_CD(alpha_eq, 'wb')
-    CDn = get_CD(alpha_n, 'n')
-    CDt = get_CD(alpha_t, 't')
-    CLwb = get_CL(alpha_eq, 'wb')
-    CLt = get_CL(alpha_t, 't')
-
-    return -(CDwb + 2 * (S_n/S_wb) * CDn) * np.cos(alp)
 
 if __name__ == "__main__":
     theta_hover, theta_n_hover = compute_pitch_hover()
