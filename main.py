@@ -289,7 +289,8 @@ def test_sol(mu, shaft_pitch, sol, info, ier):
           and np.deg2rad(-20) <= de <= np.deg2rad(10)
           and theta0.min() <= np.rad2deg(th0) <= theta0.max()
           and shaft_pitch_grid.min() <= np.rad2deg(alpha + shaft_pitch) <= shaft_pitch_grid.max()
-          and V_grid.min() <= Vtrim <= V_grid.max())
+          and V_grid.min() <= Vtrim <= V_grid.max()
+          and np.deg2rad(-30) <= alpha <= np.deg2rad(30))
 
 
 def trim(mu, shaft_pitch, x0=[0,0,0]):
@@ -733,9 +734,9 @@ if __name__ == "__main__":
     print(f"Pitch angle for hover nacelle: {np.rad2deg(theta_n_hover):.2f} degrees")
     print(f"Trim pitch angle for hover: {np.rad2deg(trim_hover):.2f} degrees")
 
-    # Q5()
-    # Q6()
-    # P2Q5()
+    Q5()
+    Q6()
+    P2Q5()
     A = build_A(50, 1)
     # print(A)
 
